@@ -1,0 +1,46 @@
+================================================================================
+SESSION 15 - BÀI TẬP 4: PROMETHEUS FILE SERVICE DISCOVERY (file_sd_configs)
+================================================================================
+
+1. KIỂM TRA CÚ PHÁP FILE PROMETHEUS.YML & TARGETS.JSON
+--------------------------------------------------------------------------------
+# Kiểm tra cú pháp file prometheus.yml bằng promtool:
+docker run --rm --entrypoint /bin/promtool \
+  -v $(pwd)/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml \
+  -v $(pwd)/prometheus/targets.json:/etc/prometheus/targets.json \
+  prom/prometheus:v2.48.0 check config /etc/prometheus/prometheus.yml
+
+# Kiểm tra tính hợp lệ của JSON trong targets.json:
+jq . prometheus/targets.json
+
+2. KHỞI CHẠY PROMETHEUS & XÁC NHẬN TỰ ĐỘNG NẠP TARGETS TỪ TARGETS.JSON
+--------------------------------------------------------------------------------
+docker compose up -d
+
+# Kiểm tra danh sách targets đã được nạp tự động kèm nhãn env=production:
+curl -s http://localhost:9090/api/v1/targets | \
+  jq '.data.activeTargets[] | {scrapeUrl, env: .labels.env, job: .labels.job}'
+
+# Output mong đợi:
+# {
+#   "scrapeUrl": "http://10.0.0.51:8080/metrics",
+#   "env": "production",
+#   "job": "microservices"
+# }
+# {
+#   "scrapeUrl": "http://10.0.0.52:8080/metrics",
+#   "env": "production",
+#   "job": "microservices"
+# }
+
+3. MÔ PHỎNG SCALE UP MICROSERVICES (KHÔNG CẦN RELOAD / RESTART PROMETHEUS)
+--------------------------------------------------------------------------------
+# Khi có container mới (10.0.0.53:8080), chỉ cần cập nhật prometheus/targets.json:
+# [
+#   {
+#     "targets": ["10.0.0.51:8080", "10.0.0.52:8080", "10.0.0.53:8080"],
+#     "labels": { "env": "production" }
+#   }
+# ]
+# Sau tối đa 15s (refresh_interval), Prometheus tự động phát hiện target thứ 3
+# mà KHÔNG cần chạy docker compose restart hay curl POST /-/reload!
